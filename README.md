@@ -12,10 +12,13 @@ curl http://localhost:4201/health
 
 ## API
 
+- `GET /v1/endpoints` — 登録済みエンドポイント一覧
 - `POST /v1/endpoints` — URLとsecretを登録
 - `POST /v1/messages` — `Idempotency-Key`で重複受付を防止
 - `GET /v1/deliveries` — 配信履歴
 - `POST /v1/deliveries/{id}/replay` — 手動再送
+
+各APIは上記のHTTPメソッドのみ受け付け、その他のメソッドには `405 Method Not Allowed` と `Allow` ヘッダーを返します。
 
 署名はHMAC-SHA256を使い、配信ワーカーはタイムアウト、指数バックオフ、最大試行回数、デッドレター遷移を担当します。
 
