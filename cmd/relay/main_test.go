@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -137,5 +138,64 @@ func TestHandlersAcceptDocumentedMethods(t *testing.T) {
 
 	if got := relay.deliveries["delivery"]; got.Status != "PENDING" || got.Attempts != 0 {
 		t.Errorf("replayed delivery = %+v, want PENDING with zero attempts", got)
+	}
+}
+
+func TestMessagePayloadIsRetainedAndIdempotent(t *testing.T) {
+	relay := newRelay()
+	relay.endpoints["endpoint"] = Endpoint{ID: "endpoint", URL: "https://example.test", Active: true}
+
+	request := func(payload string) *httptest.ResponseRecorder {
+		t.Helper()
+		response := httptest.NewRecorder()
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/v1/messages",
+			strings.NewReader(`{"endpointId":"endpoint","event":"invoice.created","payload":`+payload+`}`),
+		)
+		req.Header.Set("Idempotency-Key", "invoice-event-1")
+		relay.messagesHandler(response, req)
+		return response
+	}
+
+	first := request(`{"invoiceId":"inv-123","total":42}`)
+	if first.Code != http.StatusAccepted {
+		t.Fatalf("first status = %d, want %d; body = %q", first.Code, http.StatusAccepted, first.Body.String())
+	}
+
+	var firstDelivery Delivery
+	if err := json.Unmarshal(first.Body.Bytes(), &firstDelivery); err != nil {
+		t.Fatalf("decode first delivery: %v", err)
+	}
+	if got, want := string(firstDelivery.Payload), `{"invoiceId":"inv-123","total":42}`; got != want {
+		t.Fatalf("first payload = %s, want %s", got, want)
+	}
+
+	duplicate := request(`{"invoiceId":"different"}`)
+	if duplicate.Code != http.StatusOK {
+		t.Fatalf("duplicate status = %d, want %d; body = %q", duplicate.Code, http.StatusOK, duplicate.Body.String())
+	}
+	var duplicateDelivery Delivery
+	if err := json.Unmarshal(duplicate.Body.Bytes(), &duplicateDelivery); err != nil {
+		t.Fatalf("decode duplicate delivery: %v", err)
+	}
+	if duplicateDelivery.ID != firstDelivery.ID {
+		t.Fatalf("duplicate delivery id = %q, want original %q", duplicateDelivery.ID, firstDelivery.ID)
+	}
+	if got, want := string(duplicateDelivery.Payload), string(firstDelivery.Payload); got != want {
+		t.Fatalf("duplicate payload = %s, want original %s", got, want)
+	}
+
+	list := httptest.NewRecorder()
+	relay.deliveriesHandler(list, httptest.NewRequest(http.MethodGet, "/v1/deliveries", nil))
+	var deliveries []Delivery
+	if err := json.Unmarshal(list.Body.Bytes(), &deliveries); err != nil {
+		t.Fatalf("decode deliveries: %v", err)
+	}
+	if len(deliveries) != 1 {
+		t.Fatalf("delivery count = %d, want 1", len(deliveries))
+	}
+	if got, want := string(deliveries[0].Payload), string(firstDelivery.Payload); got != want {
+		t.Fatalf("listed payload = %s, want original %s", got, want)
 	}
 }

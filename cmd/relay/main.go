@@ -22,12 +22,13 @@ type Endpoint struct {
 	Active bool   `json:"active"`
 }
 type Delivery struct {
-	ID         string `json:"id"`
-	EndpointID string `json:"endpointId"`
-	Event      string `json:"event"`
-	Status     string `json:"status"`
-	Attempts   int    `json:"attempts"`
-	LastError  string `json:"lastError,omitempty"`
+	ID         string          `json:"id"`
+	EndpointID string          `json:"endpointId"`
+	Event      string          `json:"event"`
+	Payload    json.RawMessage `json:"payload,omitempty"`
+	Status     string          `json:"status"`
+	Attempts   int             `json:"attempts"`
+	LastError  string          `json:"lastError,omitempty"`
 }
 type Relay struct {
 	mu          sync.Mutex
@@ -90,7 +91,13 @@ func (r *Relay) messagesHandler(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "endpoint not found", 404)
 		return
 	}
-	d := Delivery{ID: uuid.NewString(), EndpointID: input.EndpointID, Event: input.Event, Status: "PENDING"}
+	d := Delivery{
+		ID:         uuid.NewString(),
+		EndpointID: input.EndpointID,
+		Event:      input.Event,
+		Payload:    input.Payload,
+		Status:     "PENDING",
+	}
 	r.deliveries[d.ID] = d
 	if key != "" {
 		r.idempotency[key] = d.ID
